@@ -660,7 +660,8 @@
 
   <script>
     (function () {
-      const STORAGE_KEY = 'control_gastos_pwa_v1';
+      const STORAGE_KEY = 'control_gastos_pwa_v2';
+      const LEGACY_KEY = 'control_gastos_pwa_v1';
       const THEME_KEY = 'control_gastos_theme_v1';
 
       const EXPENSE_CATS = [
@@ -765,19 +766,38 @@
       function defaultState() {
         return {
           currency: 'CLP',
-          budget: 380000,
-          savingsGoal: 120000,
-          isDemo: true,
-          transactions: sampleTransactions()
+          budget: 0,
+          savingsGoal: 0,
+          isDemo: false,
+          transactions: []
         };
       }
 
       function loadState() {
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
-          if (!raw) return defaultState();
-          const p = JSON.parse(raw);
-          return p && Array.isArray(p.transactions) ? p : defaultState();
+          if (raw) {
+            const p = JSON.parse(raw);
+            return p && Array.isArray(p.transactions) ? p : defaultState();
+          }
+          // Migrate only genuine (non-demo) user data from v1; discard demo data completely
+          const oldRaw = localStorage.getItem(LEGACY_KEY);
+          if (oldRaw) {
+            const old = JSON.parse(oldRaw);
+            localStorage.removeItem(LEGACY_KEY);
+            if (old && Array.isArray(old.transactions) && !old.isDemo && old.transactions.length > 0) {
+              const migrated = {
+                currency: old.currency || 'CLP',
+                budget: Number(old.budget) || 0,
+                savingsGoal: Number(old.savingsGoal) || 0,
+                isDemo: false,
+                transactions: old.transactions
+              };
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+              return migrated;
+            }
+          }
+          return defaultState();
         } catch {
           return defaultState();
         }
@@ -1242,18 +1262,23 @@
       document.getElementById('currencySelect').addEventListener('change', (e) => {
         state.currency = e.target.value; saveState(); renderAll();
       });
-      document.getElementById('budgetInput').addEventListener('change', (e) => {
-        state.budget = parseAmount(e.target.value) || 0; saveState(); renderAll();
+      document.getElementById('budgetInput').addEventListener('input', (e) => {
+        state.budget = parseAmount(e.target.value) || 0;
+        saveState();
+        renderKPIs(getMonthTransactions(viewYear, viewMonth));
       });
-      document.getElementById('savingsGoalInput').addEventListener('change', (e) => {
-        state.savingsGoal = parseAmount(e.target.value) || 0; saveState(); renderAll();
+      document.getElementById('savingsGoalInput').addEventListener('input', (e) => {
+        state.savingsGoal = parseAmount(e.target.value) || 0;
+        saveState();
+        renderKPIs(getMonthTransactions(viewYear, viewMonth));
       });
       document.getElementById('clearDemoBtn').addEventListener('click', () => {
-        state.transactions = []; state.isDemo = false; saveState(); renderAll();
+        state.transactions = []; state.budget = 0; state.savingsGoal = 0; state.isDemo = false;
+        categoryFilter = null; if (editingId) cancelEdit(); saveState(); renderAll();
       });
       document.getElementById('clearAllBtn').addEventListener('click', () => {
-        state.transactions = []; state.isDemo = false; categoryFilter = null;
-        if (editingId) cancelEdit(); saveState(); renderAll();
+        state.transactions = []; state.budget = 0; state.savingsGoal = 0; state.isDemo = false;
+        categoryFilter = null; if (editingId) cancelEdit(); saveState(); renderAll();
       });
       document.getElementById('loadDemoBtn').addEventListener('click', () => {
         state.transactions = sampleTransactions(); state.budget = 380000; state.savingsGoal = 120000;
